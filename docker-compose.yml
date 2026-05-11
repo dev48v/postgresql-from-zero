@@ -1,0 +1,49 @@
+# STEP 11 — Local development stack.
+#
+#   docker compose up -d                       # start Postgres + API
+#   docker compose run --rm api npm run migrate   # apply schema
+#   docker compose logs -f api                 # watch ingest + queries
+#   docker compose down -v                     # nuke volume + start fresh
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: pfz-postgres
+    environment:
+      POSTGRES_USER: earthquake
+      POSTGRES_PASSWORD: earthquake
+      POSTGRES_DB: earthquake
+    ports:
+      - '5432:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # pg_isready returns 0 when the server can accept connections.
+      # Without this, the api container races and dies on startup.
+      test: ['CMD-SHELL', 'pg_isready -U earthquake -d earthquake']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build:
+      context: .
+      dockerfile: server/Dockerfile.dev
+    container_name: pfz-api
+    environment:
+      - DATABASE_URL=postgres://earthquake:earthquake@postgres:5432/earthquake
+      - PORT=8080
+      - INGEST_INTERVAL_MS=60000
+      - INGEST_BACKFILL_FEED=all_week
+    ports:
+      - '8080:8080'
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      # Bind-mount source so `tsx watch` picks up edits without rebuild.
+      - ./server/src:/app/server/src
+      - ./server/package.json:/app/server/package.json
+      - ./server/tsconfig.json:/app/server/tsconfig.json
+
+volumes:
+  pgdata:
